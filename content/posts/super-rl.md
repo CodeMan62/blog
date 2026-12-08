@@ -12,6 +12,10 @@ In this post, we'll iteratively optimize a fully-async GRPO training loop for a 
 
 GRPO makes every training step expensive: before a single gradient can be computed, a whole batch of rollouts has to be generated and scored. So how much work is it to make the training side fast on just two GPUs? We started from a step of 20+ seconds and applied optimizations one at a time until we landed at ~3s:
 
+# Experiment 
+model we chose was qwen2.5-1.5B-Instruct, dataset was gsm8k, 4 gpu's in total 2 for trainer and 2 for server.
+
+# Results 
 | Fix | train/step | What changed |
 |---|---|---|
 | 0: Baseline | `20+s` | per-sequence FSDP collectives over PCIe |
