@@ -1,5 +1,5 @@
 ---
-title: "optimizing post-training in minrl"
+title: "making post-training fast in minrl"
 date: 2026-12-08
 excerpt: A worklog of trynig to make post-training fast in minrl.
 ---
