@@ -66,9 +66,7 @@ So the 20-second step is really a communication problem wearing a "training" cos
 
 ## Fix 1: fuse the gather and the reduce
 
-Parameters were all-gathered and gradients reduced as separate collectives, each paying its own pass over the ~6–7 GB/s PCIe link — communication alone cost ~1 second per sequence. The first big fix was to gather parameters and reduce gradients in a single step instead of separate collectives:
-
-https://github.com/CodeMan62/minrl/commit/7bae7287f5b27e357b506b4494db4ebd57c3df06
+Parameters were all-gathered and gradients reduced as separate collectives, each paying its own pass over the ~6–7 GB/s PCIe link — communication alone cost ~1 second per sequence. The first big fix was to gather parameters and reduce gradients in a single step instead of separate collectives: [commit 7bae728](https://github.com/CodeMan62/minrl/commit/7bae7287f5b27e357b506b4494db4ebd57c3df06).
 
 Training time dropped from 20+ seconds to **13s**. Good — but not done.
 
@@ -99,9 +97,7 @@ Weight sync was still slow: it issued one all-gather per parameter, so a sync me
 
 Speed wasn't the only constraint. With a large vocabulary, the output layer dominates memory: stored whole it made up the bulk of our peak usage, and holding its gradients in fp32 at the peak made things worse. Two optimizations kept the peak in check:
 
-- **Chunked output layer**: storing the output layer in chunks dropped memory usage by ~80%.
-
-https://github.com/CodeMan62/minrl/commit/dd4a7560d7d00657aab0461cbd86c31be27acc74
+- **Chunked output layer**: storing the output layer in chunks dropped memory usage by ~80% ([commit dd4a756](https://github.com/CodeMan62/minrl/commit/dd4a7560d7d00657aab0461cbd86c31be27acc74)).
 
 - **Fused head**: cast the `[V, D]` fp32 `dw` gradient down to the weight dtype before saving it for backward, and multiply by the incoming grad in-place — avoiding ~0.9 GB of extra memory at the peak.
 
@@ -136,7 +132,7 @@ The remaining target is GPU wait time. Two things on the list:
 
 Both of these didn't worked. I'll put a rest to this series now because i would like to work on few other stuff.
 here are the ideas i will try in meantime.
-1. using spec decoding for rollouts this paper https://arxiv.org/pdf/2604.26779
+1. using spec decoding for rollouts, [this paper](https://arxiv.org/pdf/2604.26779) looks promising
 2. mixed precision
 
 ## Some Thanks
