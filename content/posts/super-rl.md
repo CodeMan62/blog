@@ -4,7 +4,7 @@ date: 2026-12-08
 excerpt: A worklog of trying to make post-training fast in minrl.
 ---
 
-# How to Take a Training Step from 20s to ~3s on Two GPUs: a Worklog
+# Taking a Training Step from 20s to ~3s: a Worklog
 
 December 2026
 
@@ -12,10 +12,10 @@ In this post, we'll iteratively optimize a fully-async GRPO training loop for a 
 
 GRPO makes every training step expensive: before a single gradient can be computed, a whole batch of rollouts has to be generated and scored. So how much work is it to make the training side fast on just two GPUs? We started from a step of 20+ seconds and applied optimizations one at a time until we landed at ~3s:
 
-# Experiment 
-model we chose was qwen2.5-1.5B-Instruct, dataset was gsm8k, 4 gpu's in total 2 for trainer and 2 for server.
+# Experiment
+model was qwen2.5-1.5B-Instruct, dataset was gsm8k, 4 gpu's in total 2 for trainer and 2 for server.
 
-# Results 
+# Results
 | Fix | train/step | What changed |
 |---|---|---|
 | 0: Baseline | `20+s` | per-sequence FSDP collectives over PCIe |
