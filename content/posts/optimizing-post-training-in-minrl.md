@@ -1,3 +1,9 @@
+---
+title: "optimizing post-training in minrl"
+date: 2026-10-07
+excerpt: A worklog of trynig to make post-training fast in minrl.
+---
+
 # Super Fast RL: Getting a 1.5B Model to Train at ~3s/Step on Two GPUs
 
 We've been pushing fully-async GRPO training on a 1.5B model — best-weight push, chunked fused outputs, the works. This post is the story of a 40-step profiling run and everything we did to take the training step from 20+ seconds down to ~3 seconds. Most of the wins had nothing to do with FLOPs and everything to do with communication and scheduling.
