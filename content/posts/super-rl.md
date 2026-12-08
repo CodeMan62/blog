@@ -22,6 +22,11 @@ GRPO makes every training step expensive: before a single gradient can be comput
 | 5: bf16 gradient norms | `3` | backward pass: ~2s → 1.5s |
 | Final | **`~3s`** | 57 TFLOPS |
 
+Before digging into the profile, here's the loop we were optimizing:
+
+![The fully-async GRPO loop: vLLM rollout engines feed versioned groups to a RolloutSource running in its own process, the FSDP trainer overlaps its parameter all-gather with the rollout wait, and rank 0 pushes buckets of weights back to vLLM — batch n+1's rollouts are already in flight while step n trains.](/async-grpo-loop.svg "The fully-async GRPO loop in minrl.")
+
+The diagram in words: generation runs on vLLM servers, hot-swapping weights on every sync. A `RolloutSource` in its own process (own asyncio loop, no GIL contention) collects finished groups, admitting new ones only while they'll be at most `max_staleness` policy versions old when trained on — and its `prefetch()` has the next batch ready before the trainer asks. The trainer's `train_step` kicks off FSDP's parameter all-gather *before* waiting on the batch, so the two overlap; after the optimizer, rank 0 flattens the new weights into buckets and pushes one NCCL broadcast per bucket back to vLLM, which re-opens admission for the next round of groups.
 
 ## Baseline: where the 20 seconds went
 
