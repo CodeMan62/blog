@@ -125,8 +125,10 @@ At this point GPU idle was 28% — the GPU was waiting while the host ran Python
 
 ## Final words
 The remaining target is GPU wait time. Two things on the list:
+2 ffinal things i tried
 1. **Pre-pack all micro-batches before the loop** (less host-side Python in the hot path).
 2. **CUDA-graph the forward + backward of the transformer body.**
+
 Both of these didn't worked. I'll put a rest to this series now because i would like to work on few other stuff.
 here are the ideas i will try in meantime.
 1. using spec decoding for rollouts this paper https://arxiv.org/pdf/2604.26779
