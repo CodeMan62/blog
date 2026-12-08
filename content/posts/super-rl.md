@@ -4,11 +4,11 @@ date: 2026-12-08
 excerpt: A worklog of trying to make post-training fast in minrl.
 ---
 
-# How to Take a 1.5B GRPO Training Step from 20s to ~3s on Two GPUs: a Worklog
+# How to Take a Training Step from 20s to ~3s on Two GPUs: a Worklog
 
 December 2026
 
-In this post, we'll iteratively optimize a fully-async GRPO training loop for a 1.5B model on two GPUs — best-weight push, chunked fused outputs, the works. Our goal was not to build a distributed RL framework, but to deeply understand what actually makes multi-GPU training slow. Spoiler: it was almost never the model math — it was inter-GPU communication and scheduling. Each fix links to the commit that implements it, and this post doubles as our notepad of profiling scribbles from a 40-step run. That's why we called it a worklog :)
+In this post, we'll iteratively optimize a fully-async GRPO training loop for a 1.5B model on two GPUs — best-weight push, chunked fused outputs, the works. Our goal is to dig deeper into training runs, profile them and optimize them.That's why we called it a worklog :)
 
 GRPO makes every training step expensive: before a single gradient can be computed, a whole batch of rollouts has to be generated and scored. So how much work is it to make the training side fast on just two GPUs? We started from a step of 20+ seconds and applied optimizations one at a time until we landed at ~3s:
 
@@ -95,6 +95,9 @@ Weight sync was still slow: it issued one all-gather per parameter, so a sync me
 Speed wasn't the only constraint. With a large vocabulary, the output layer dominates memory: stored whole it made up the bulk of our peak usage, and holding its gradients in fp32 at the peak made things worse. Two optimizations kept the peak in check:
 
 - **Chunked output layer**: storing the output layer in chunks dropped memory usage by ~80%.
+
+https://github.com/CodeMan62/minrl/commit/dd4a7560d7d00657aab0461cbd86c31be27acc74
+
 - **Fused head**: cast the `[V, D]` fp32 `dw` gradient down to the weight dtype before saving it for backward, and multiply by the incoming grad in-place — avoiding ~0.9 GB of extra memory at the peak.
 
 ## Where we landed: ~3s of train/step
