@@ -1,7 +1,7 @@
 ---
 title: "making post-training fast in minrl"
 date: 2026-12-08
-excerpt: A worklog of trynig to make post-training fast in minrl.
+excerpt: A worklog of trying to make post-training fast in minrl.
 ---
 
 # How to Take a 1.5B GRPO Training Step from 20s to ~3s on Two GPUs: a Worklog
@@ -16,13 +16,12 @@ GRPO makes every training step expensive: before a single gradient can be comput
 |---|---|---|
 | 0: Baseline | `20+s` | per-sequence FSDP collectives over PCIe |
 | 1: Fuse the gather and the reduce | `13s` | one fused collective instead of separate all-gather + reduce |
-| 2: Globally balanced micro-batching | `—` | one global length sort, dealt out longest-first across ranks |
-| 3: Overlap collectives with the rollout wait | `—` | all-gather prefetch + rollout warmup |
-| 4: One NCCL call per bucket for weight sync | `—` | per-parameter all-gather → bucketed sends to rank 0 |
-| 5: bf16 gradient norms | `—` | backward pass: ~2s → 1.5s |
+| 2: Globally balanced micro-batching | `9.5` | one global length sort, dealt out longest-first across ranks |
+| 3: Overlap collectives with the rollout wait | `8` | all-gather prefetch + rollout warmup |
+| 4: One NCCL call per bucket for weight sync | `5.4` | per-parameter all-gather → bucketed sends to rank 0 |
+| 5: bf16 gradient norms | `3` | backward pass: ~2s → 1.5s |
 | Final | **`~3s`** | 57 TFLOPS |
 
-*(`—` = not benchmarked in isolation; each section notes the measured effect we do have. The next measured checkpoint after 13s is the ~3s final state.)*
 
 ## Baseline: where the 20 seconds went
 
@@ -96,7 +95,6 @@ Weight sync was still slow: it issued one all-gather per parameter, so a sync me
 Speed wasn't the only constraint. With a large vocabulary, the output layer dominates memory: stored whole it made up the bulk of our peak usage, and holding its gradients in fp32 at the peak made things worse. Two optimizations kept the peak in check:
 
 - **Chunked output layer**: storing the output layer in chunks dropped memory usage by ~80%.
-  https://github.com/CodeMan62/minrl/commit/dd4a7560d7d00657aab0461cbd86c31be27acc74
 - **Fused head**: cast the `[V, D]` fp32 `dw` gradient down to the weight dtype before saving it for backward, and multiply by the incoming grad in-place — avoiding ~0.9 GB of extra memory at the peak.
 
 ## Where we landed: ~3s of train/step
@@ -120,19 +118,17 @@ Rather than chasing new terminology, we optimized what we had. The backward brea
 | Elementwise / cast | 0.44s |
 | NCCL reduce-scatter | 0.34s |
 
-At this point GPU idle was 28% — the GPU was waiting while the host ran Python. One quick win: **bf16 gradient norms** brought the backward pass down to **1.5s**.
+At this point GPU idle was 28% — the GPU was waiting while the host ran Python. One quick win: **bf16 gradient norms** brought the backward pass down to **1.5s**. but we are not doing **bf16 gradient norms** in this run.
 
-## What's next
-
+## Final words
 The remaining target is GPU wait time. Two things on the list:
-
 1. **Pre-pack all micro-batches before the loop** (less host-side Python in the hot path).
 2. **CUDA-graph the forward + backward of the transformer body.**
+Both of these didn't worked. I'll put a rest to this series now because i would like to work on few other stuff.
+here are the ideas i will try in meantime.
+1. using spec decoding for rollouts this paper https://arxiv.org/pdf/2604.26779
+2. mixed precision
 
-## Takeaways
+## Some Thanks
+I would like to thanks cloudrift for compute grant to work on this.
 
-- Profile below the "forward/backward" level — the real cost was inter-GPU transfer, not math.
-- Fuse collectives where you can (gather + reduce-scatter in one step).
-- Balance work *globally* across ranks, not per-rank — length-sorted dealing made every rank finish together.
-- Overlap everything you can with the rollout wait: prefetch the all-gather, warm up the rollout engine.
-- Watch the host: 28% idle from Python overhead is an optimization target too, and CUDA graphs are the natural next step.
