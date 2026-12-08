@@ -4,11 +4,27 @@ date: 2026-12-08
 excerpt: A worklog of trynig to make post-training fast in minrl.
 ---
 
-# Super Fast RL: Getting a 1.5B Model to Train at ~3s/Step on Two GPUs
+# How to Take a 1.5B GRPO Training Step from 20s to ~3s on Two GPUs: a Worklog
 
-We've been pushing fully-async GRPO training on a 1.5B model — best-weight push, chunked fused outputs, the works. This post is the story of a 40-step profiling run and everything we did to take the training step from 20+ seconds down to ~3 seconds. Most of the wins had nothing to do with FLOPs and everything to do with communication and scheduling.
+December 2026
 
-## Where the time actually went
+In this post, we'll iteratively optimize a fully-async GRPO training loop for a 1.5B model on two GPUs — best-weight push, chunked fused outputs, the works. Our goal was not to build a distributed RL framework, but to deeply understand what actually makes multi-GPU training slow. Spoiler: it was almost never the model math — it was inter-GPU communication and scheduling. Each fix links to the commit that implements it, and this post doubles as our notepad of profiling scribbles from a 40-step run. That's why we called it a worklog :)
+
+GRPO makes every training step expensive: before a single gradient can be computed, a whole batch of rollouts has to be generated and scored. So how much work is it to make the training side fast on just two GPUs? We started from a step of 20+ seconds and applied optimizations one at a time until we landed at ~3s:
+
+| Fix | train/step | What changed |
+|---|---|---|
+| 0: Baseline | `20+s` | per-sequence FSDP collectives over PCIe |
+| 1: Fuse the gather and the reduce | `13s` | one fused collective instead of separate all-gather + reduce |
+| 2: Globally balanced micro-batching | `—` | one global length sort, dealt out longest-first across ranks |
+| 3: Overlap collectives with the rollout wait | `—` | all-gather prefetch + rollout warmup |
+| 4: One NCCL call per bucket for weight sync | `—` | per-parameter all-gather → bucketed sends to rank 0 |
+| 5: bf16 gradient norms | `—` | backward pass: ~2s → 1.5s |
+| Final | **`~3s`** | 57 TFLOPS |
+
+*(`—` = not benchmarked in isolation; each section notes the measured effect we do have. The next measured checkpoint after 13s is the ~3s final state.)*
+
+## Baseline: where the 20 seconds went
 
 A 40-step run with fully-async rollouts gave us this top-level breakdown:
 
@@ -36,11 +52,13 @@ But one level deeper, the GPU told a different story:
 | Waiting on GPU↔GPU transfer: parameter all-gather | 47% |
 | Actual model math | ~5% |
 
-Ninety-eight percent of the step was the GPUs talking to each other, not computing.
+Ninety-eight percent of the step was the GPUs talking to each other, not computing. So before touching any code, let's do some napkin math to understand why.
 
-## Root cause: per-sequence FSDP collectives over PCIe
+### Napkin math: why per-sequence FSDP over PCIe costs ~1 second per sequence
 
-Each rank (GPU) trains 64 sequences one at a time. With FSDP, every one of those 64 passes gathers all 1.5B parameters **twice** (once for forward, once for backward) and sends almost 6 GB of gradients between the two GPUs. The killer detail: these GPUs have no peer-to-peer link — only PCIe at ~6–7 GB/s — so communication alone cost **~1 second per sequence**.
+Each rank (GPU) trains 64 sequences one at a time. With FSDP,*(FSDP = Fully Sharded Data Parallel: each GPU stores only a shard of the parameters and all-gathers the full set whenever it computes with them.)* every one of those 64 passes gathers all 1.5B parameters **twice** (once for forward, once for backward) and sends almost 6 GB of gradients to the other GPU. The killer detail: these GPUs have no peer-to-peer link — only PCIe at ~6–7 GB/s — so communication alone costs **~1 second per sequence**.
+
+So the 20-second step is really a communication problem wearing a "training" costume — which tells us where to dig first.
 
 ## Fix 1: fuse the gather and the reduce
 
@@ -58,6 +76,8 @@ The fix is purely a scheduling change: all ranks pool their items (`all_gather_o
 
 A secondary trick: each rank orders its micro-batches **ascending by length**, so the longest one (and its backward) runs last and overlaps the reduce-scatter that follows.
 
+With the ranks now finishing together, the next bottleneck was the part of the step that isn't compute at all: waiting for rollouts.
+
 ## Fix 3: overlap the collectives with the rollout wait
 
 With micro-batch size 8, the healthy problem that surfaced was wait time: the GPU sat idle waiting for the next batch of rollouts for 40% of the step. Two things fixed it:
@@ -65,7 +85,7 @@ With micro-batch size 8, the healthy problem that surfaced was wait time: the GP
 1. A function that **kicks off FSDP's parameter all-gather at the top of `train_step`**, so it overlaps waiting for rollouts instead of stalling the first forward of the step.
 2. Rollout **prefetch/warmup**: `RolloutSource` / `FullyAsyncRolloutSource` / `ProcessSource` gained a `prefetch()`, which the training script calls before the loop (including a warmup call in `train_grpo.py`). The first batch is already in flight before training begins, so step 1 doesn't pay the rollout-engine cold start — that batch is served instantly with `wait_s = 0.0`.
 
-Wait time went from **40% of the step down to 0.5%** (0.7s of the total).
+Wait time went from **40% of the step down to 0.5%** (0.7s of the total). That left the last expensive line of the baseline profile: weight sync.
 
 ## Fix 4: one NCCL call per bucket for weight sync
 
@@ -79,9 +99,7 @@ Speed wasn't the only constraint. With a large vocabulary, the output layer domi
   https://github.com/CodeMan62/minrl/commit/dd4a7560d7d00657aab0461cbd86c31be27acc74
 - **Fused head**: cast the `[V, D]` fp32 `dw` gradient down to the weight dtype before saving it for backward, and multiply by the incoming grad in-place — avoiding ~0.9 GB of extra memory at the peak.
 
-## Where we landed
-
-**~3s of train/step:**
+## Where we landed: ~3s of train/step
 
 | Component | Time |
 |---|---|
@@ -90,7 +108,7 @@ Speed wasn't the only constraint. With a large vocabulary, the output layer domi
 | Prefetch all-gather wait | 0.2s |
 | Optimizer + clip | 0.01s |
 
-That's **57 TFLOPS** (6·N·D formula).
+That's **57 TFLOPS** (6·N·D formula) — a **~7x** speed-up over the 20s baseline.
 
 ## Digging into the backward pass
 
