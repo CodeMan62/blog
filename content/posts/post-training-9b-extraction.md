@@ -348,6 +348,7 @@ If we had to pass on a few lessons, they would be these:
 - **Measure speed the way it will be graded.** We measured 2.12 s, and the official time was 11.9 s.
 
 The model, its chat template and the model card are on Hugging Face as [CodeMan62/interfaze-extract-9b](https://huggingface.co/CodeMan62/interfaze-extract-9b).
+All the code can be found on [CodeMan62/extract9b-rl](https://github.com/CodeMan62/extract9B-rl)
 
 ### Thank you
 
