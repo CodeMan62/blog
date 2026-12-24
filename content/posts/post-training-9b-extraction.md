@@ -1,7 +1,7 @@
 ---
 title: "Post-training a 9B model for long-document extraction"
 date: 2026-12-23
-excerpt: How I taught a small model to read messy emails, invoices, bank statements and transcripts, using an agent-run experiment loop, 56,000 synthetic documents and supervised fine-tuning.
+excerpt: How I post-trained a small model to read messy emails, invoices, bank statements and transcripts, using an agent-run experiment loop, 56,000 synthetic documents and supervised fine-tuning.
 ---
 
 ## 1. Overview
