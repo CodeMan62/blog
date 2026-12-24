@@ -1,12 +1,12 @@
 ---
 title: "Post-training a 9B model for long-document extraction"
 date: 2026-12-23
-excerpt: How we taught a small model to read messy emails, invoices, bank statements and transcripts, using an agent-run experiment loop, 56,000 synthetic documents and supervised fine-tuning.
+excerpt: How I taught a small model to read messy emails, invoices, bank statements and transcripts, using an agent-run experiment loop, 56,000 synthetic documents and supervised fine-tuning.
 ---
 
 ## 1. Overview
 
-We wanted to learn how far post-training can take a small model on long-document extraction, and Interfaze's **System-1 Extraction Challenge** (BLR 2026) was a good place to find out. The challenge gives you a limit of 9B parameters and asks the model to read long, messy documents (email threads, OCR'd GST invoices and bank statements, call and meeting transcripts) and answer with JSON that matches a schema. We started from Qwen3.5-4B and ended with a fine-tuned **Qwen3.5-9B**, with a loop of AI agents running the experiments and 56,000 generated documents to train on. On the challenge's practice set the untrained 4B scored 0.704, and our final model scores **0.902**. On the official hidden set it got an Overall of **83.84%** and a challenge Score of **81.49**. This post explains how we got there, including the parts that went wrong. Apart from the official result, every number here is our own measurement.
+I wanted to learn how far post-training can take a small model on long-document extraction, and Interfaze's **System-1 Extraction Challenge** (BLR 2026) was a good place to find out but unfortunately i was not able to go there due to some reasons so i tried the challenge at home. The challenge gives you a limit of 9B parameters and asks the model to read long, messy documents (email threads, OCR'd GST invoices and bank statements, call and meeting transcripts) and answer with JSON that matches a schema. We started from Qwen3.5-4B and ended with a fine-tuned **Qwen3.5-9B**, with a loop of AI agents running the experiments and 56,000 generated documents to train on. On the challenge's practice set the untrained 4B scored 0.704, and our final model scores **0.902**. On the official hidden set it got an Overall of **83.84%** and a challenge Score of **81.49**. This post explains how we got there, including the parts that went wrong. Apart from the official result, every number here is our own measurement.
 
 ## 2. Experiment
 
